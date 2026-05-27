@@ -21,13 +21,6 @@ on:
         type: string
         default: ""
 
-# ── Required GitHub Secrets ────────────────────────────────────────────────────
-# WIF_PROVIDER          e.g. projects/123456/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider
-# WIF_SERVICE_ACCOUNT   e.g. vertex-mlops-sa@my-project.iam.gserviceaccount.com
-# GCP_PROJECT_ID        e.g. my-project
-# GCP_REGION            e.g. us-central1 (optional, defaults below)
-# GCS_BUCKET            e.g. gs://my-project-mlops-artifacts
-
 env:
   PYTHON_VERSION: "3.10"
   GCP_REGION: ${{ secrets.GCP_REGION || 'us-central1' }}

@@ -69,18 +69,8 @@ def trigger_inference_pipeline(request):
         log.warning(msg)
         return (msg, 412)
 
-    # ── Download compiled YAML from GCS ───────────────────────────────────────
-    import tempfile
-    from google.cloud import storage
-    gcs = storage.Client(project=PROJECT_ID)
-    bucket_name = COMPILED_YAML_GCS.replace("gs://", "").split("/")[0]
-    blob_path   = "/".join(COMPILED_YAML_GCS.replace("gs://", "").split("/")[1:])
-    with tempfile.NamedTemporaryFile(suffix=".yaml", delete=False) as tmp:
-        gcs.bucket(bucket_name).blob(blob_path).download_to_filename(tmp.name)
-        compiled_yaml_path = tmp.name
-    log.info(f"Downloaded compiled YAML → {compiled_yaml_path}")
-
     # ── Submit Vertex AI PipelineJob ───────────────────────────────────────────
+    # aip.PipelineJob accepts GCS URIs directly — no local download needed.
     import google.cloud.aiplatform as aip
     aip.init(project=PROJECT_ID, location=REGION, staging_bucket=STAGING_BUCKET)
 
@@ -103,12 +93,13 @@ def trigger_inference_pipeline(request):
 
     pipeline_job = aip.PipelineJob(
         display_name=f"inference-{run_id}",
-        template_path=compiled_yaml_path,
+        template_path=COMPILED_YAML_GCS,          # GCS URI passed directly
         pipeline_root=f"{STAGING_BUCKET}/pipeline_root/inference",
         parameter_values=pipeline_params,
         enable_caching=False,   # Always re-run inference on fresh data
     )
-    pipeline_job.submit()
+    sa_email = f"vertex-mlops-sa@{PROJECT_ID}.iam.gserviceaccount.com"
+    pipeline_job.submit(service_account=sa_email)
 
     log.info(f"Inference pipeline submitted: {pipeline_job.resource_name}")
     log.info(f"  new_rows={new_row_count}, run_id={run_id}")

@@ -500,9 +500,9 @@ deploymentSpec:
           \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
           \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.11.0'\
           \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"'  &&\
-          \  python3 -m pip install --quiet --no-warn-script-location 'google-cloud-aiplatform==1.60.0'\
-          \ 'google-cloud-storage==2.17.0' 'pandas==2.2.2' 'numpy==1.26.4' && \"$0\"\
-          \ \"$@\"\n"
+          \  python3 -m pip install --quiet --no-warn-script-location 'scikit-learn==1.4.2'\
+          \ 'xgboost==2.0.3' 'google-cloud-aiplatform==1.60.0' 'google-cloud-storage==2.17.0'\
+          \ 'pandas==2.2.2' 'numpy==1.26.4' 'joblib==1.4.2' && \"$0\" \"$@\"\n"
         - sh
         - -ec
         - 'program_path=$(mktemp -d)
@@ -516,45 +516,60 @@ deploymentSpec:
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
           \ *\n\ndef batch_prediction_op(\n    project_id: str,\n    region: str,\n\
           \    staging_bucket: str,\n    model_resource_name: str,\n    batch_machine_type:\
-          \ str,\n    batch_starting_replicas: int,\n    batch_max_replicas: int,\n\
-          \    preprocessed_inference: Input[Dataset],\n    predictions: Output[Dataset],\n\
-          \    prediction_metrics: Output[Metrics],\n) -> None:\n    \"\"\"Submit\
-          \ a Vertex AI Batch Prediction Job and collect results.\"\"\"\n    import\
-          \ json\n    import time\n    import pandas as pd\n    from google.cloud\
-          \ import storage\n    import google.cloud.aiplatform as aip\n\n    aip.init(project=project_id,\
-          \ location=region, staging_bucket=staging_bucket)\n\n    df = pd.read_csv(preprocessed_inference.path\
-          \ + \".csv\")\n    row_ids = df[\"row_id\"].tolist() if \"row_id\" in df.columns\
-          \ else []\n    feature_df = df.drop(columns=[\"row_id\"], errors=\"ignore\"\
-          )\n\n    # Write JSONL input for batch job\n    bucket_name = staging_bucket.replace(\"\
-          gs://\", \"\").split(\"/\")[0]\n    run_id = str(int(time.time()))\n   \
-          \ gcs_input_path  = f\"batch_input/{run_id}/input.jsonl\"\n    gcs_output_path\
-          \ = f\"gs://{bucket_name}/batch_output/{run_id}/\"\n\n    client = storage.Client(project=project_id)\n\
-          \    bucket = client.bucket(bucket_name)\n\n    jsonl_data = \"\\n\".join(\n\
-          \        json.dumps({\"instances\": [row.tolist()]})\n        for _, row\
-          \ in feature_df.iterrows()\n    )\n    bucket.blob(gcs_input_path).upload_from_string(jsonl_data,\
-          \ content_type=\"application/json\")\n    gcs_input_uri = f\"gs://{bucket_name}/{gcs_input_path}\"\
-          \n    print(f\"Batch input uploaded \u2192 {gcs_input_uri}\")\n\n    # Submit\
-          \ Batch Prediction Job (visible in Agent Platform \u2192 Batch Inference)\n\
-          \    model = aip.Model(model_resource_name)\n    batch_job = model.batch_predict(\n\
-          \        job_display_name=f\"used-car-batch-{run_id}\",\n        gcs_source=[gcs_input_uri],\n\
-          \        gcs_destination_prefix=gcs_output_path,\n        instances_format=\"\
-          jsonl\",\n        predictions_format=\"jsonl\",\n        machine_type=batch_machine_type,\n\
-          \        starting_replica_count=batch_starting_replicas,\n        max_replica_count=batch_max_replicas,\n\
-          \        sync=True,   # Wait for completion inside the KFP component\n \
-          \   )\n\n    # Parse output JSONL files\n    prefix = f\"batch_output/{run_id}/\"\
-          \n    output_blobs = list(client.bucket(bucket_name).list_blobs(prefix=prefix))\n\
-          \    all_preds = []\n    for blob in output_blobs:\n        if not blob.name.endswith(\"\
-          .jsonl\"):\n            continue\n        for line in blob.download_as_text().strip().split(\"\
-          \\n\"):\n            record = json.loads(line)\n            all_preds.append(record.get(\"\
-          prediction\", record.get(\"predictions\", [None])[0]))\n\n    if len(all_preds)\
-          \ != len(row_ids):\n        print(f\"WARNING: {len(all_preds)} predictions\
-          \ for {len(row_ids)} rows \u2014 padding with NaN\")\n        all_preds\
-          \ += [None] * (len(row_ids) - len(all_preds))\n\n    pred_df = pd.DataFrame({\"\
-          row_id\": row_ids, \"predicted_price\": all_preds})\n    pred_df[\"predicted_price\"\
-          ] = pd.to_numeric(pred_df[\"predicted_price\"], errors=\"coerce\").round(2)\n\
-          \    pred_df.to_csv(predictions.path + \".csv\", index=False)\n\n    prediction_metrics.log_metric(\"\
-          rows_predicted\", len(pred_df))\n    prediction_metrics.log_metric(\"batch_job_name\"\
-          , batch_job.display_name)\n    print(f\"Batch predictions complete: {len(pred_df)}\
+          \ str,           # kept for pipeline signature compatibility\n    batch_starting_replicas:\
+          \ int,      # kept for pipeline signature compatibility\n    batch_max_replicas:\
+          \ int,           # kept for pipeline signature compatibility\n    preprocessed_inference:\
+          \ Input[Dataset],\n    predictions: Output[Dataset],\n    prediction_metrics:\
+          \ Output[Metrics],\n) -> None:\n    \"\"\"\n    Score inference rows locally\
+          \ by loading the model artifact from GCS.\n\n    Why local scoring instead\
+          \ of Vertex AI Batch Prediction service:\n      The sklearn-cpu.1-3 pre-built\
+          \ serving container is incompatible with\n      a pickled sklearn Pipeline\
+          \ that contains XGBoost 2.0.3 \u2014 it raises\n      \"'numpy.ndarray'\
+          \ object has no attribute 'predict'\" on every request.\n      Loading the\
+          \ model directly with the same sklearn==1.4.2 / xgboost==2.0.3\n      versions\
+          \ used during training is reliable and avoids VM spin-up latency.\n    \"\
+          \"\"\n    import io\n    import joblib\n    import numpy as np\n    import\
+          \ pandas as pd\n    import google.cloud.aiplatform as aip\n    from google.cloud\
+          \ import storage\n\n    aip.init(project=project_id, location=region)\n\n\
+          \    # \u2500\u2500 Load preprocessed features \u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\n    df = pd.read_csv(preprocessed_inference.path\
+          \ + \".csv\")\n    row_ids    = df[\"row_id\"].tolist() if \"row_id\" in\
+          \ df.columns else list(range(len(df)))\n    feature_df = df.drop(columns=[\"\
+          row_id\"], errors=\"ignore\")\n    print(f\"Scoring {len(feature_df)} rows\
+          \ \xB7 {feature_df.shape[1]} features\")\n\n    # \u2500\u2500 Fetch model\
+          \ artifact URI from Vertex AI Model Registry \u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n   \
+          \ model_obj    = aip.Model(model_resource_name)\n    artifact_uri = model_obj.uri\
+          \                   # gs://.../models/{run-id}\n    gcs_pkl      = artifact_uri.rstrip(\"\
+          /\") + \"/model.pkl\"\n    print(f\"Loading model from: {gcs_pkl}\")\n\n\
+          \    # \u2500\u2500 Download and deserialise full sklearn Pipeline \u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \n    gcs_client  = storage.Client(project=project_id)\n    bucket_name\
+          \ = gcs_pkl.replace(\"gs://\", \"\").split(\"/\")[0]\n    blob_path   =\
+          \ \"/\".join(gcs_pkl.replace(\"gs://\", \"\").split(\"/\")[1:])\n    pipeline\
+          \    = joblib.load(io.BytesIO(\n        gcs_client.bucket(bucket_name).blob(blob_path).download_as_bytes()\n\
+          \    ))\n    print(f\"Model type: {type(pipeline)}\")\n\n    # \u2500\u2500\
+          \ Local prediction \u2014 Pipeline handles ColumnTransformer internally\
+          \ \u2500\u2500\u2500\u2500\u2500\u2500\u2500\n    # Pass DataFrame (not\
+          \ .values) so ColumnTransformer can index by column name\n    y_pred = pipeline.predict(feature_df)\n\
+          \    print(f\"Predictions: min={y_pred.min():.2f}  max={y_pred.max():.2f}\
+          \  mean={y_pred.mean():.2f}\")\n\n    # \u2500\u2500 Save results \u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\
+          \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n    pred_df\
+          \ = pd.DataFrame({\n        \"row_id\":          row_ids,\n        \"predicted_price\"\
+          : y_pred.round(2).tolist(),\n    })\n    pred_df.to_csv(predictions.path\
+          \ + \".csv\", index=False)\n\n    prediction_metrics.log_metric(\"rows_predicted\"\
+          ,        len(pred_df))\n    prediction_metrics.log_metric(\"mean_predicted_price\"\
+          ,  float(np.mean(y_pred)))\n    prediction_metrics.log_metric(\"min_predicted_price\"\
+          ,   float(np.min(y_pred)))\n    prediction_metrics.log_metric(\"max_predicted_price\"\
+          ,   float(np.max(y_pred)))\n    print(f\"Local batch scoring complete: {len(pred_df)}\
           \ rows\")\n\n"
         image: python:3.10-slim
     exec-check-new-data-op:
@@ -636,23 +651,28 @@ deploymentSpec:
           \ *\n\ndef online_prediction_op(\n    project_id: str,\n    region: str,\n\
           \    endpoint_id: str,\n    preprocessed_inference: Input[Dataset],\n  \
           \  predictions: Output[Dataset],\n    prediction_metrics: Output[Metrics],\n\
-          ) -> None:\n    \"\"\"Send rows to the Vertex AI online endpoint in mini-batches.\"\
-          \"\"\n    import pandas as pd\n    import google.cloud.aiplatform as aip\n\
-          \n    aip.init(project=project_id, location=region)\n\n    df = pd.read_csv(preprocessed_inference.path\
-          \ + \".csv\")\n    row_ids = df[\"row_id\"].tolist() if \"row_id\" in df.columns\
-          \ else [str(i) for i in range(len(df))]\n    feature_df = df.drop(columns=[\"\
-          row_id\"], errors=\"ignore\")\n\n    endpoint = aip.Endpoint(endpoint_name=endpoint_id)\n\
-          \n    BATCH_SIZE = 50   # Vertex AI online prediction limit per request\n\
-          \    all_preds = []\n    for start in range(0, len(feature_df), BATCH_SIZE):\n\
-          \        batch = feature_df.iloc[start:start + BATCH_SIZE]\n        instances\
-          \ = batch.values.tolist()\n        response = endpoint.predict(instances=instances)\n\
-          \        all_preds.extend(response.predictions)\n\n    pred_df = pd.DataFrame({\"\
-          row_id\": row_ids, \"predicted_price\": all_preds})\n    pred_df[\"predicted_price\"\
-          ] = pred_df[\"predicted_price\"].round(2)\n    pred_df.to_csv(predictions.path\
-          \ + \".csv\", index=False)\n\n    prediction_metrics.log_metric(\"rows_predicted\"\
-          , len(pred_df))\n    prediction_metrics.log_metric(\"mean_predicted_price\"\
-          , float(pd.Series(all_preds).mean()))\n    print(f\"Online predictions complete:\
-          \ {len(pred_df)} rows\")\n\n"
+          ) -> None:\n    \"\"\"\n    Send rows to the Vertex AI online endpoint in\
+          \ mini-batches.\n\n    The input CSV contains RAW+ENGINEERED features (not\
+          \ yet scaled/encoded).\n    The endpoint serves the full sklearn Pipeline\
+          \ (preprocessor + model),\n    so it handles ColumnTransformer internally\
+          \ \u2014 no pre-scaling needed here.\n    \"\"\"\n    import pandas as pd\n\
+          \    import google.cloud.aiplatform as aip\n\n    aip.init(project=project_id,\
+          \ location=region)\n\n    df = pd.read_csv(preprocessed_inference.path +\
+          \ \".csv\")\n    row_ids = df[\"row_id\"].tolist() if \"row_id\" in df.columns\
+          \ else [str(i) for i in range(len(df))]\n    # Drop row_id \u2014 endpoint\
+          \ expects only feature columns\n    feature_df = df.drop(columns=[\"row_id\"\
+          ], errors=\"ignore\")\n\n    endpoint = aip.Endpoint(endpoint_name=endpoint_id)\n\
+          \n    BATCH_SIZE = 50   # Vertex AI online prediction: max instances per\
+          \ request\n    all_preds = []\n    for start in range(0, len(feature_df),\
+          \ BATCH_SIZE):\n        batch = feature_df.iloc[start:start + BATCH_SIZE]\n\
+          \        instances = batch.values.tolist()   # list of feature arrays (raw+engineered)\n\
+          \        response = endpoint.predict(instances=instances)\n        all_preds.extend(response.predictions)\n\
+          \n    pred_df = pd.DataFrame({\"row_id\": row_ids, \"predicted_price\":\
+          \ all_preds})\n    pred_df[\"predicted_price\"] = pred_df[\"predicted_price\"\
+          ].round(2)\n    pred_df.to_csv(predictions.path + \".csv\", index=False)\n\
+          \n    prediction_metrics.log_metric(\"rows_predicted\", len(pred_df))\n\
+          \    prediction_metrics.log_metric(\"mean_predicted_price\", float(pd.Series(all_preds).mean()))\n\
+          \    print(f\"Online predictions complete: {len(pred_df)} rows\")\n\n"
         image: python:3.10-slim
     exec-preprocess-inference-op:
       container:
@@ -683,30 +703,36 @@ deploymentSpec:
           '
         - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
           \ *\n\ndef preprocess_inference_op(\n    project_id: str,\n    staging_bucket:\
-          \ str,\n    preprocessor_gcs_path: str,           # e.g. gs://bucket/models/run-xxx/preprocessor.pkl\n\
+          \ str,\n    preprocessor_gcs_path: str,           # e.g. gs://bucket/models/latest/preprocessor.pkl\n\
           \    new_data: Input[Dataset],\n    preprocessed_inference: Output[Dataset],\n\
-          ) -> None:\n    \"\"\"Fetch the fitted preprocessor from GCS and transform\
-          \ inference rows.\"\"\"\n    import io\n    import joblib\n    import pandas\
-          \ as pd\n    from google.cloud import storage\n\n    print(\"=== Preprocessing\
-          \ inference data ===\")\n    df = pd.read_csv(new_data.path + \".csv\")\n\
-          \    print(f\"Input rows: {len(df)}\")\n\n    # Download preprocessor from\
-          \ GCS\n    bucket_name = preprocessor_gcs_path.replace(\"gs://\", \"\").split(\"\
-          /\")[0]\n    blob_path   = \"/\".join(preprocessor_gcs_path.replace(\"gs://\"\
-          , \"\").split(\"/\")[1:])\n    client = storage.Client(project=project_id)\n\
-          \    blob = client.bucket(bucket_name).blob(blob_path)\n    data = joblib.load(io.BytesIO(blob.download_as_bytes()))\n\
-          \    preprocessor = data[\"preprocessor\"]\n    meta         = data[\"meta\"\
-          ]\n\n    NUMERIC_FEATURES     = meta[\"numeric_features\"]\n    CATEGORICAL_FEATURES\
-          \ = meta[\"categorical_features\"]\n    feature_names        = meta[\"feature_names\"\
-          ]\n\n    # Feature engineering (same as training)\n    df[\"car_age\"] \
-          \        = 2024 - df[\"year\"]\n    df[\"mileage_per_year\"] = df[\"mileage\"\
-          ] / (df[\"car_age\"].replace(0, 1))\n    df[\"hp_per_liter\"]    = df[\"\
-          horsepower\"] / df[\"engine_size\"]\n\n    X = df[NUMERIC_FEATURES + CATEGORICAL_FEATURES]\n\
-          \    X_transformed = preprocessor.transform(X)\n\n    out_df = pd.DataFrame(X_transformed,\
-          \ columns=feature_names)\n    # Keep row_id for joining predictions back\n\
-          \    if \"row_id\" in df.columns:\n        out_df.insert(0, \"row_id\",\
-          \ df[\"row_id\"].values)\n\n    out_df.to_csv(preprocessed_inference.path\
-          \ + \".csv\", index=False)\n    print(f\"Preprocessed rows saved: {len(out_df)}\"\
-          )\n\n"
+          ) -> None:\n    \"\"\"\n    Apply feature engineering and column selection\
+          \ ONLY.\n\n    The saved artifact is a full sklearn Pipeline(preprocessor\
+          \ + model).\n    When we call pipeline.predict(X), the Pipeline applies\
+          \ ColumnTransformer\n    internally. So this component must output RAW+ENGINEERED\
+          \ features\n    (before scaling/encoding), not already-transformed ones.\n\
+          \n    Feeding pre-scaled features into the Pipeline would double-preprocess\n\
+          \    and produce garbage predictions.\n    \"\"\"\n    import io\n    import\
+          \ joblib\n    import pandas as pd\n    from google.cloud import storage\n\
+          \n    print(\"=== Feature engineering for inference ===\")\n    df = pd.read_csv(new_data.path\
+          \ + \".csv\")\n    print(f\"Input rows: {len(df)}\")\n\n    # Download preprocessor\
+          \ metadata to get the exact column order used at training time\n    bucket_name\
+          \ = preprocessor_gcs_path.replace(\"gs://\", \"\").split(\"/\")[0]\n   \
+          \ blob_path   = \"/\".join(preprocessor_gcs_path.replace(\"gs://\", \"\"\
+          ).split(\"/\")[1:])\n    client = storage.Client(project=project_id)\n \
+          \   blob = client.bucket(bucket_name).blob(blob_path)\n    meta = joblib.load(io.BytesIO(blob.download_as_bytes()))[\"\
+          meta\"]\n\n    NUMERIC_FEATURES     = meta[\"numeric_features\"]\n    CATEGORICAL_FEATURES\
+          \ = meta[\"categorical_features\"]\n\n    # Feature engineering \u2014 identical\
+          \ to training preprocessing\n    df[\"car_age\"]          = 2024 - df[\"\
+          year\"]\n    df[\"mileage_per_year\"] = df[\"mileage\"] / (df[\"car_age\"\
+          ].replace(0, 1))\n    df[\"hp_per_liter\"]     = df[\"horsepower\"] / df[\"\
+          engine_size\"]\n\n    # Select columns in the exact order the Pipeline was\
+          \ fitted on\n    # Do NOT call preprocessor.transform() here \u2014 the\
+          \ full Pipeline does that internally\n    X = df[NUMERIC_FEATURES + CATEGORICAL_FEATURES]\n\
+          \n    out_df = X.copy()\n    if \"row_id\" in df.columns:\n        out_df.insert(0,\
+          \ \"row_id\", df[\"row_id\"].values)\n\n    out_df.to_csv(preprocessed_inference.path\
+          \ + \".csv\", index=False)\n    print(f\"Feature-engineered rows saved:\
+          \ {len(out_df)}\")\n    print(f\"Columns (raw+engineered, pre-transform):\
+          \ {list(X.columns)}\")\n\n"
         image: python:3.10-slim
     exec-store-predictions-op:
       container:
@@ -740,9 +766,10 @@ deploymentSpec:
           \ str,\n    pipeline_run_id: str,\n    predictions: Input[Dataset],\n  \
           \  store_metrics: Output[Metrics],\n) -> None:\n    \"\"\"Write predictions\
           \ to BQ and mark source rows as processed.\"\"\"\n    import pandas as pd\n\
-          \    from datetime import datetime, timezone\n    from google.cloud import\
-          \ bigquery\n\n    client = bigquery.Client(project=project_id)\n    pred_df\
-          \ = pd.read_csv(predictions.path + \".csv\")\n\n    now_ts = datetime.now(timezone.utc).isoformat()\n\
+          \    from google.cloud import bigquery\n\n    client = bigquery.Client(project=project_id)\n\
+          \    pred_df = pd.read_csv(predictions.path + \".csv\")\n\n    # Use pd.Timestamp\
+          \ so pyarrow can convert it to TIMESTAMP natively.\n    # datetime.isoformat()\
+          \ returns a plain string which pyarrow cannot cast.\n    now_ts = pd.Timestamp.utcnow()\n\
           \    pred_df[\"model_version\"]   = model_resource_name.split(\"/models/\"\
           )[-1]\n    pred_df[\"pipeline_run_id\"] = pipeline_run_id\n    pred_df[\"\
           prediction_ts\"]   = now_ts\n\n    # Append predictions\n    table_ref =\
@@ -753,21 +780,22 @@ deploymentSpec:
           \   bigquery.SchemaField(\"model_version\",    \"STRING\"),\n          \
           \  bigquery.SchemaField(\"pipeline_run_id\",  \"STRING\"),\n           \
           \ bigquery.SchemaField(\"prediction_ts\",    \"TIMESTAMP\"),\n        ],\n\
-          \    )\n    job = client.load_table_from_dataframe(pred_df[[\"row_id\",\"\
-          predicted_price\",\"model_version\",\"pipeline_run_id\",\"prediction_ts\"\
-          ]], table_ref, job_config=job_config)\n    job.result()\n    print(f\"Wrote\
-          \ {len(pred_df)} predictions \u2192 {table_ref}\")\n\n    # Mark rows as\
-          \ processed (prevents re-processing on next run)\n    processed_ref = f\"\
-          {project_id}.{bq_dataset}.{processed_table}\"\n    proc_df = pd.DataFrame({\n\
-          \        \"row_id\":       pred_df[\"row_id\"],\n        \"processed_ts\"\
-          : now_ts,\n    })\n    proc_job_config = bigquery.LoadJobConfig(\n     \
-          \   write_disposition=\"WRITE_APPEND\",\n        schema=[\n            bigquery.SchemaField(\"\
-          row_id\",        \"STRING\"),\n            bigquery.SchemaField(\"processed_ts\"\
-          ,  \"TIMESTAMP\"),\n        ],\n    )\n    proc_job = client.load_table_from_dataframe(proc_df,\
-          \ processed_ref, job_config=proc_job_config)\n    proc_job.result()\n  \
-          \  print(f\"Marked {len(proc_df)} rows as processed \u2192 {processed_ref}\"\
-          )\n\n    store_metrics.log_metric(\"predictions_stored\", len(pred_df))\n\
-          \    store_metrics.log_metric(\"prediction_table\", table_ref)\n\n"
+          \    )\n    job = client.load_table_from_dataframe(\n        pred_df[[\"\
+          row_id\", \"predicted_price\", \"model_version\", \"pipeline_run_id\", \"\
+          prediction_ts\"]],\n        table_ref,\n        job_config=job_config,\n\
+          \    )\n    job.result()\n    print(f\"Wrote {len(pred_df)} predictions\
+          \ \u2192 {table_ref}\")\n\n    # Mark rows as processed (prevents re-processing\
+          \ on next run)\n    processed_ref = f\"{project_id}.{bq_dataset}.{processed_table}\"\
+          \n    proc_df = pd.DataFrame({\n        \"row_id\":       pred_df[\"row_id\"\
+          ],\n        \"processed_ts\": now_ts,\n    })\n    proc_job_config = bigquery.LoadJobConfig(\n\
+          \        write_disposition=\"WRITE_APPEND\",\n        schema=[\n       \
+          \     bigquery.SchemaField(\"row_id\",        \"STRING\"),\n           \
+          \ bigquery.SchemaField(\"processed_ts\",  \"TIMESTAMP\"),\n        ],\n\
+          \    )\n    proc_job = client.load_table_from_dataframe(proc_df, processed_ref,\
+          \ job_config=proc_job_config)\n    proc_job.result()\n    print(f\"Marked\
+          \ {len(proc_df)} rows as processed \u2192 {processed_ref}\")\n\n    store_metrics.log_metric(\"\
+          predictions_stored\", len(pred_df))\n    store_metrics.log_metric(\"prediction_table\"\
+          , table_ref)\n\n"
         image: python:3.10-slim
     exec-store-predictions-op-2:
       container:
@@ -801,9 +829,10 @@ deploymentSpec:
           \ str,\n    pipeline_run_id: str,\n    predictions: Input[Dataset],\n  \
           \  store_metrics: Output[Metrics],\n) -> None:\n    \"\"\"Write predictions\
           \ to BQ and mark source rows as processed.\"\"\"\n    import pandas as pd\n\
-          \    from datetime import datetime, timezone\n    from google.cloud import\
-          \ bigquery\n\n    client = bigquery.Client(project=project_id)\n    pred_df\
-          \ = pd.read_csv(predictions.path + \".csv\")\n\n    now_ts = datetime.now(timezone.utc).isoformat()\n\
+          \    from google.cloud import bigquery\n\n    client = bigquery.Client(project=project_id)\n\
+          \    pred_df = pd.read_csv(predictions.path + \".csv\")\n\n    # Use pd.Timestamp\
+          \ so pyarrow can convert it to TIMESTAMP natively.\n    # datetime.isoformat()\
+          \ returns a plain string which pyarrow cannot cast.\n    now_ts = pd.Timestamp.utcnow()\n\
           \    pred_df[\"model_version\"]   = model_resource_name.split(\"/models/\"\
           )[-1]\n    pred_df[\"pipeline_run_id\"] = pipeline_run_id\n    pred_df[\"\
           prediction_ts\"]   = now_ts\n\n    # Append predictions\n    table_ref =\
@@ -814,21 +843,22 @@ deploymentSpec:
           \   bigquery.SchemaField(\"model_version\",    \"STRING\"),\n          \
           \  bigquery.SchemaField(\"pipeline_run_id\",  \"STRING\"),\n           \
           \ bigquery.SchemaField(\"prediction_ts\",    \"TIMESTAMP\"),\n        ],\n\
-          \    )\n    job = client.load_table_from_dataframe(pred_df[[\"row_id\",\"\
-          predicted_price\",\"model_version\",\"pipeline_run_id\",\"prediction_ts\"\
-          ]], table_ref, job_config=job_config)\n    job.result()\n    print(f\"Wrote\
-          \ {len(pred_df)} predictions \u2192 {table_ref}\")\n\n    # Mark rows as\
-          \ processed (prevents re-processing on next run)\n    processed_ref = f\"\
-          {project_id}.{bq_dataset}.{processed_table}\"\n    proc_df = pd.DataFrame({\n\
-          \        \"row_id\":       pred_df[\"row_id\"],\n        \"processed_ts\"\
-          : now_ts,\n    })\n    proc_job_config = bigquery.LoadJobConfig(\n     \
-          \   write_disposition=\"WRITE_APPEND\",\n        schema=[\n            bigquery.SchemaField(\"\
-          row_id\",        \"STRING\"),\n            bigquery.SchemaField(\"processed_ts\"\
-          ,  \"TIMESTAMP\"),\n        ],\n    )\n    proc_job = client.load_table_from_dataframe(proc_df,\
-          \ processed_ref, job_config=proc_job_config)\n    proc_job.result()\n  \
-          \  print(f\"Marked {len(proc_df)} rows as processed \u2192 {processed_ref}\"\
-          )\n\n    store_metrics.log_metric(\"predictions_stored\", len(pred_df))\n\
-          \    store_metrics.log_metric(\"prediction_table\", table_ref)\n\n"
+          \    )\n    job = client.load_table_from_dataframe(\n        pred_df[[\"\
+          row_id\", \"predicted_price\", \"model_version\", \"pipeline_run_id\", \"\
+          prediction_ts\"]],\n        table_ref,\n        job_config=job_config,\n\
+          \    )\n    job.result()\n    print(f\"Wrote {len(pred_df)} predictions\
+          \ \u2192 {table_ref}\")\n\n    # Mark rows as processed (prevents re-processing\
+          \ on next run)\n    processed_ref = f\"{project_id}.{bq_dataset}.{processed_table}\"\
+          \n    proc_df = pd.DataFrame({\n        \"row_id\":       pred_df[\"row_id\"\
+          ],\n        \"processed_ts\": now_ts,\n    })\n    proc_job_config = bigquery.LoadJobConfig(\n\
+          \        write_disposition=\"WRITE_APPEND\",\n        schema=[\n       \
+          \     bigquery.SchemaField(\"row_id\",        \"STRING\"),\n           \
+          \ bigquery.SchemaField(\"processed_ts\",  \"TIMESTAMP\"),\n        ],\n\
+          \    )\n    proc_job = client.load_table_from_dataframe(proc_df, processed_ref,\
+          \ job_config=proc_job_config)\n    proc_job.result()\n    print(f\"Marked\
+          \ {len(proc_df)} rows as processed \u2192 {processed_ref}\")\n\n    store_metrics.log_metric(\"\
+          predictions_stored\", len(pred_df))\n    store_metrics.log_metric(\"prediction_table\"\
+          , table_ref)\n\n"
         image: python:3.10-slim
 pipelineInfo:
   description: Inference pipeline for used car price prediction. Triggered by new
