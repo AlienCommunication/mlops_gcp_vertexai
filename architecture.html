@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<title>MLOps Architecture — Vertex AI Used Car Price Prediction</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:#0a0e1a;
+  color:#e2e8f0;
+  font-family:'Segoe UI',system-ui,sans-serif;
+  font-size:14px;
+  min-height:100vh;
+  /* Starfield */
+  background-image:
+    radial-gradient(1px 1px at 10% 20%,  #ffffff22 0%, transparent 100%),
+    radial-gradient(1px 1px at 30% 60%,  #ffffff18 0%, transparent 100%),
+    radial-gradient(1px 1px at 60% 15%,  #ffffff20 0%, transparent 100%),
+    radial-gradient(1px 1px at 80% 70%,  #ffffff15 0%, transparent 100%),
+    radial-gradient(1px 1px at 50% 85%,  #ffffff1a 0%, transparent 100%),
+    radial-gradient(1px 1px at 90% 40%,  #ffffff12 0%, transparent 100%),
+    radial-gradient(2px 2px at 20% 90%,  #ffffff10 0%, transparent 100%),
+    radial-gradient(2px 2px at 70% 50%,  #ffffff0d 0%, transparent 100%),
+    #0a0e1a;
+}
+.page{max-width:1440px;margin:0 auto;padding:32px 24px 64px}
+
+h1{text-align:center;font-size:26px;font-weight:700;color:#e2e8f0;margin-bottom:6px;letter-spacing:.5px}
+.subtitle{text-align:center;color:#718096;font-size:13px;margin-bottom:40px}
+
+/* ── Layer panels ───────────────────────────────────────────── */
+.layer{
+  position:relative;
+  border-radius:14px;
+  padding:24px 28px 28px;
+  margin-bottom:0;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.07),
+    0 8px 40px rgba(0,0,0,.6);
+  animation:slide-in .5s ease both;
+}
+.layer::before{
+  content:'';position:absolute;top:0;left:0;bottom:0;
+  width:4px;border-radius:14px 0 0 14px;
+}
+.layer::after{
+  content:'';position:absolute;bottom:-2px;left:20px;right:20px;
+  height:6px;border-radius:0 0 8px 8px;filter:blur(6px);opacity:.7;
+}
+
+/* Layer colour variants */
+.layer-user{
+  background:linear-gradient(135deg,#1a2535 0%,#162032 100%);
+  margin-bottom:0;
+}
+.layer-user::before{background:#63b3ed}
+.layer-user::after{background:#63b3ed}
+
+.layer-frontend{background:linear-gradient(135deg,#1d1a35 0%,#181530 100%)}
+.layer-frontend::before{background:#9f7aea}
+.layer-frontend::after{background:#9f7aea}
+
+.layer-backend{background:linear-gradient(135deg,#1a2d1f 0%,#142218 100%)}
+.layer-backend::before{background:#68d391}
+.layer-backend::after{background:#68d391}
+
+.layer-agent{background:linear-gradient(135deg,#1e1a30 0%,#171428 100%)}
+.layer-agent::before{background:#9f7aea}
+.layer-agent::after{background:#9f7aea}
+
+.layer-gcp{background:linear-gradient(135deg,#14201a 0%,#101810 100%)}
+.layer-gcp::before{background:#68d391}
+.layer-gcp::after{background:#68d391}
+
+.layer-cicd{background:linear-gradient(135deg,#201a14 0%,#181210 100%)}
+.layer-cicd::before{background:#f6ad55}
+.layer-cicd::after{background:#f6ad55}
+
+/* ── Layer header ───────────────────────────────────────────── */
+.layer-header{display:flex;align-items:center;gap:10px;margin-bottom:20px}
+.dot{width:10px;height:10px;border-radius:50%}
+.dot-blue{background:#63b3ed;animation:pulse-blue 2s ease-in-out infinite}
+.dot-purple{background:#9f7aea;animation:pulse-purple 2s ease-in-out infinite}
+.dot-green{background:#68d391;animation:pulse-green 2s ease-in-out infinite}
+.dot-orange{background:#f6ad55;animation:pulse-orange 2s ease-in-out infinite}
+.layer-label{font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;color:#a0aec0}
+
+/* ── Card row ───────────────────────────────────────────────── */
+.card-row{display:flex;flex-wrap:wrap;gap:16px}
+
+/* ── Cards ──────────────────────────────────────────────────── */
+.card{
+  flex:1;min-width:180px;
+  border-radius:10px;
+  padding:16px 18px;
+  border:1px solid rgba(255,255,255,.08);
+  transition:transform .2s,box-shadow .2s;
+  cursor:default;
+}
+.card:hover{transform:translateY(-4px)}
+.card-title{font-size:13px;font-weight:700;margin-bottom:8px}
+
+.c-blue{
+  background:rgba(99,179,237,.08);border-color:rgba(99,179,237,.25);
+}
+.c-blue .card-title{color:#63b3ed}
+.c-blue:hover{box-shadow:0 6px 24px rgba(99,179,237,.2)}
+
+.c-purple{
+  background:rgba(159,122,234,.08);border-color:rgba(159,122,234,.25);
+}
+.c-purple .card-title{color:#9f7aea}
+.c-purple:hover{box-shadow:0 6px 24px rgba(159,122,234,.2)}
+
+.c-green{
+  background:rgba(104,211,145,.08);border-color:rgba(104,211,145,.25);
+}
+.c-green .card-title{color:#68d391}
+.c-green:hover{box-shadow:0 6px 24px rgba(104,211,145,.2)}
+
+.c-orange{
+  background:rgba(246,173,85,.08);border-color:rgba(246,173,85,.25);
+}
+.c-orange .card-title{color:#f6ad55}
+.c-orange:hover{box-shadow:0 6px 24px rgba(246,173,85,.2)}
+
+.c-red{
+  background:rgba(252,129,129,.08);border-color:rgba(252,129,129,.25);
+}
+.c-red .card-title{color:#fc8181}
+.c-red:hover{box-shadow:0 6px 24px rgba(252,129,129,.2)}
+
+.c-cyan{
+  background:rgba(76,210,209,.08);border-color:rgba(76,210,209,.25);
+}
+.c-cyan .card-title{color:#4cd3c2}
+.c-cyan:hover{box-shadow:0 6px 24px rgba(76,210,209,.2)}
+
+.c-gold{
+  background:rgba(236,201,75,.08);border-color:rgba(236,201,75,.25);
+}
+.c-gold .card-title{color:#ecc94b}
+.c-gold:hover{box-shadow:0 6px 24px rgba(236,201,75,.2)}
+
+/* ── Pill badges ────────────────────────────────────────────── */
+.pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.pill{
+  display:inline-block;
+  padding:2px 8px;border-radius:9999px;
+  font-size:10px;font-weight:600;
+  background:rgba(255,255,255,.07);color:#a0aec0;
+  border:1px solid rgba(255,255,255,.1);
+}
+
+/* ── Mini list ──────────────────────────────────────────────── */
+.mini-list{margin-top:8px;padding-left:14px;color:#a0aec0;font-size:12px;line-height:1.9}
+
+/* ── Port tag ───────────────────────────────────────────────── */
+.port-tag{
+  font-family:monospace;font-size:10px;
+  background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.1);
+  border-radius:4px;padding:1px 5px;color:#68d391;margin-left:4px
+}
+
+/* ── Arrow connector ────────────────────────────────────────── */
+.arrow{
+  text-align:center;padding:10px 0;color:#4a5568;font-size:12px;
+  display:flex;align-items:center;justify-content:center;gap:8px
+}
+.arrow-line{flex:1;height:1px;background:linear-gradient(90deg,transparent,#4a5568,transparent)}
+.arrow-label{
+  padding:3px 12px;border-radius:9999px;
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);
+  font-size:11px;white-space:nowrap;color:#718096
+}
+
+/* ── 3-col grid for agent layer ─────────────────────────────── */
+.grid-3{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:16px}
+.col-header{font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#718096;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.06)}
+
+/* ── 4-col grid for GCP layer ───────────────────────────────── */
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+
+/* ── Step badge ─────────────────────────────────────────────── */
+.step{
+  display:inline-block;width:20px;height:20px;border-radius:50%;
+  text-align:center;line-height:20px;font-size:10px;font-weight:700;
+  margin-right:6px;flex-shrink:0;
+}
+.step-blue{background:rgba(99,179,237,.2);color:#63b3ed;border:1px solid #63b3ed}
+.step-green{background:rgba(104,211,145,.2);color:#68d391;border:1px solid #68d391}
+.step-orange{background:rgba(246,173,85,.2);color:#f6ad55;border:1px solid #f6ad55}
+
+/* ── Legend ─────────────────────────────────────────────────── */
+.legend{
+  margin-top:40px;padding:20px 24px;border-radius:10px;
+  background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);
+  display:flex;flex-wrap:wrap;gap:20px;
+}
+.legend-section{flex:1;min-width:200px}
+.legend-title{font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#718096;margin-bottom:10px}
+.legend-item{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:12px;color:#a0aec0}
+.legend-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.legend-line{width:24px;height:1px;flex-shrink:0}
+
+/* ── Footer ─────────────────────────────────────────────────── */
+.footer{text-align:center;margin-top:32px;font-size:11px;color:#4a5568}
+
+/* ── Decision diamond ───────────────────────────────────────── */
+.decision{
+  border:1px solid rgba(246,173,85,.3);background:rgba(246,173,85,.06);
+  border-radius:8px;padding:8px 14px;font-size:11px;color:#f6ad55;
+  text-align:center;margin:10px 0;
+}
+
+/* ── Animations ─────────────────────────────────────────────── */
+@keyframes slide-in{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse-blue{0%,100%{box-shadow:0 0 0 0 rgba(99,179,237,.4)}50%{box-shadow:0 0 0 5px rgba(99,179,237,0)}}
+@keyframes pulse-purple{0%,100%{box-shadow:0 0 0 0 rgba(159,122,234,.4)}50%{box-shadow:0 0 0 5px rgba(159,122,234,0)}}
+@keyframes pulse-green{0%,100%{box-shadow:0 0 0 0 rgba(104,211,145,.4)}50%{box-shadow:0 0 0 5px rgba(104,211,145,0)}}
+@keyframes pulse-orange{0%,100%{box-shadow:0 0 0 0 rgba(246,173,85,.4)}50%{box-shadow:0 0 0 5px rgba(246,173,85,0)}}
+
+.layer:nth-child(1){animation-delay:.05s}
+.layer:nth-child(2){animation-delay:.10s}
+.layer:nth-child(3){animation-delay:.15s}
+.layer:nth-child(4){animation-delay:.20s}
+.layer:nth-child(5){animation-delay:.25s}
+.layer:nth-child(6){animation-delay:.30s}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <h1>Used Car Price Prediction — MLOps on Vertex AI</h1>
+  <p class="subtitle">KFP v2 · XGBoost · BigQuery · Vertex AI Agent Platform · GitHub Actions CI/CD</p>
+
+  <!-- ── CI/CD Layer ──────────────────────────────────────────────────────── -->
+  <div class="layer layer-cicd">
+    <div class="layer-header">
+      <div class="dot dot-orange"></div>
+      <span class="layer-label">CI/CD — GitHub Actions</span>
+    </div>
+    <div class="card-row">
+      <div class="card c-orange" style="flex:none;width:220px">
+        <div class="card-title">Trigger</div>
+        <ul class="mini-list">
+          <li>Push to <code>main</code> branch</li>
+          <li>Paths: <code>components/**</code>, <code>pipelines/**</code></li>
+          <li>Manual dispatch (workflow_dispatch)</li>
+        </ul>
+      </div>
+      <div class="card c-orange">
+        <div class="card-title">Lint &amp; Validate</div>
+        <ul class="mini-list">
+          <li>Ruff linting (E,W,F rules)</li>
+          <li>KFP import dry-run</li>
+        </ul>
+        <div class="pills"><span class="pill">ruff 0.4.4</span><span class="pill">kfp 2.7.0</span></div>
+      </div>
+      <div class="card c-orange">
+        <div class="card-title">Compile &amp; Upload</div>
+        <ul class="mini-list">
+          <li><code>scripts/compile_pipelines.py</code></li>
+          <li>→ <code>training_pipeline.yaml</code></li>
+          <li>→ <code>inference_pipeline.yaml</code></li>
+          <li>Upload to GCS <code>/compiled_pipelines/</code></li>
+        </ul>
+      </div>
+      <div class="card c-orange">
+        <div class="card-title">Submit &amp; Deploy</div>
+        <ul class="mini-list">
+          <li><code>run_training_pipeline.py</code></li>
+          <li>Submit <code>PipelineJob</code></li>
+          <li>Deploy Cloud Function trigger</li>
+          <li>Workload Identity Federation auth</li>
+        </ul>
+        <div class="pills"><span class="pill">WIF</span><span class="pill">no SA key</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow">
+    <div class="arrow-line"></div>
+    <span class="arrow-label">PipelineJob.submit() → Vertex AI Pipelines</span>
+    <div class="arrow-line"></div>
+  </div>
+
+  <!-- ── Training Pipeline ────────────────────────────────────────────────── -->
+  <div class="layer layer-agent">
+    <div class="layer-header">
+      <div class="dot dot-purple"></div>
+      <span class="layer-label">Training Pipeline — KFP v2 (Kubeflow Pipelines)</span>
+    </div>
+    <div class="card-row">
+      <div class="card c-blue" style="min-width:160px">
+        <span class="step step-blue">1</span>
+        <span class="card-title" style="display:inline">Data Ingestion</span>
+        <ul class="mini-list">
+          <li>Query BQ <code>car_prices_train</code></li>
+          <li>Query BQ <code>car_prices_test</code></li>
+          <li>Upload CSVs → GCS</li>
+          <li>Register Vertex Dataset</li>
+        </ul>
+        <div class="pills"><span class="pill">BigQuery</span><span class="pill">GCS</span></div>
+      </div>
+      <div class="card c-purple" style="min-width:160px">
+        <span class="step step-blue">2</span>
+        <span class="card-title" style="display:inline">Preprocessing</span>
+        <ul class="mini-list">
+          <li>Feature engineering</li>
+          <li><code>car_age</code>, <code>mileage_per_year</code>, <code>hp_per_liter</code></li>
+          <li>StandardScaler (numeric)</li>
+          <li>OrdinalEncoder (categorical)</li>
+          <li>Save <code>preprocessor.pkl</code> → GCS</li>
+        </ul>
+        <div class="pills"><span class="pill">sklearn 1.4.2</span><span class="pill">ColumnTransformer</span></div>
+      </div>
+      <div class="card c-green" style="min-width:160px">
+        <span class="step step-green">3</span>
+        <span class="card-title" style="display:inline">Training</span>
+        <ul class="mini-list">
+          <li>XGBRegressor (n_est=300, lr=0.05)</li>
+          <li>Internal 90/10 eval split</li>
+          <li>Logs params + RMSE/MAE/R²</li>
+          <li>→ Vertex AI Experiment run</li>
+          <li>Saves full sklearn Pipeline pkl</li>
+        </ul>
+        <div class="pills"><span class="pill">xgboost 2.0.3</span><span class="pill">Experiments</span></div>
+      </div>
+      <div class="card c-orange" style="min-width:160px">
+        <span class="step step-orange">4</span>
+        <span class="card-title" style="display:inline">Evaluation</span>
+        <ul class="mini-list">
+          <li>Test-set RMSE, MAE, R², MAPE</li>
+          <li>Gate: RMSE ≤ 4500 AND R² ≥ 0.80</li>
+          <li>Logs to Vertex AI Metadata</li>
+        </ul>
+        <div class="decision">If RMSE &gt; 4500 OR R² &lt; 0.80 → ✕ Reject (pipeline stops)</div>
+      </div>
+      <div class="card c-cyan" style="min-width:160px">
+        <span class="step step-green">5</span>
+        <span class="card-title" style="display:inline">Model Registry</span>
+        <ul class="mini-list">
+          <li>Upload <code>model.pkl</code> → GCS</li>
+          <li>New version on same model</li>
+          <li><code>used-car-price-xgb</code></li>
+          <li>Serving container: sklearn 1.3</li>
+          <li>Labels: experiment, run, framework</li>
+        </ul>
+        <div class="pills"><span class="pill">Model Registry</span><span class="pill">versioned</span></div>
+      </div>
+      <div class="card c-purple" style="min-width:160px">
+        <span class="step step-green">6</span>
+        <span class="card-title" style="display:inline">Staging Deploy</span>
+        <ul class="mini-list">
+          <li><code>used-car-staging-endpoint</code></li>
+          <li>1–2 replicas, n1-standard-4</li>
+          <li>Undeploy prev → deploy new</li>
+        </ul>
+      </div>
+      <div class="card c-green" style="min-width:160px">
+        <span class="step step-green">7</span>
+        <span class="card-title" style="display:inline">Production Deploy</span>
+        <ul class="mini-list">
+          <li><code>used-car-production-endpoint</code></li>
+          <li>2–5 replicas, auto-scaling</li>
+          <li>Conditional on <code>promote_to_production=True</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow">
+    <div class="arrow-line"></div>
+    <span class="arrow-label">Cloud Scheduler every 15 min → Cloud Function polls BigQuery</span>
+    <div class="arrow-line"></div>
+  </div>
+
+  <!-- ── Inference Trigger ────────────────────────────────────────────────── -->
+  <div class="layer layer-frontend">
+    <div class="layer-header">
+      <div class="dot dot-purple"></div>
+      <span class="layer-label">Inference Trigger — Cloud Function + Cloud Scheduler</span>
+    </div>
+    <div class="card-row">
+      <div class="card c-purple" style="flex:none;width:240px">
+        <div class="card-title">Cloud Scheduler</div>
+        <ul class="mini-list">
+          <li>Cron: <code>*/15 * * * *</code></li>
+          <li>HTTP POST → Cloud Function</li>
+          <li>OIDC auth via SA</li>
+        </ul>
+      </div>
+      <div class="card c-purple" style="flex:2">
+        <div class="card-title">bq-inference-trigger (Cloud Run Function 2nd gen)</div>
+        <ul class="mini-list">
+          <li>LEFT JOIN <code>car_prices_inference</code> vs <code>car_prices_inference_processed</code></li>
+          <li>Count unprocessed rows → decide mode</li>
+          <li>If 0 rows: skip (no pipeline submitted)</li>
+          <li>If &gt;0 rows: download compiled YAML from GCS → submit <code>PipelineJob</code></li>
+        </ul>
+        <div class="pills"><span class="pill">python311</span><span class="pill">512Mi</span><span class="pill">540s timeout</span></div>
+      </div>
+      <div class="card c-orange">
+        <div class="card-title">Routing Decision</div>
+        <div class="decision">rows &lt; 100 → Online Prediction</div>
+        <div class="decision">rows ≥ 100 → Batch Prediction Job</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow">
+    <div class="arrow-line"></div>
+    <span class="arrow-label">PipelineJob.submit() → Vertex AI Inference Pipeline</span>
+    <div class="arrow-line"></div>
+  </div>
+
+  <!-- ── Inference Pipeline ───────────────────────────────────────────────── -->
+  <div class="layer layer-backend">
+    <div class="layer-header">
+      <div class="dot dot-green"></div>
+      <span class="layer-label">Inference Pipeline — KFP v2</span>
+    </div>
+    <div class="card-row">
+      <div class="card c-green">
+        <span class="step step-green">1</span>
+        <span class="card-title" style="display:inline">Check New Data</span>
+        <ul class="mini-list">
+          <li>LEFT JOIN BQ inference vs processed</li>
+          <li>Return new rows as CSV</li>
+          <li>Determine mode: online / batch</li>
+        </ul>
+      </div>
+      <div class="card c-green">
+        <span class="step step-green">2</span>
+        <span class="card-title" style="display:inline">Preprocess</span>
+        <ul class="mini-list">
+          <li>Load <code>preprocessor.pkl</code> from GCS</li>
+          <li>Same feature engineering as training</li>
+          <li>Apply fitted ColumnTransformer</li>
+        </ul>
+      </div>
+      <div class="card c-cyan">
+        <span class="step step-green">3a</span>
+        <span class="card-title" style="display:inline">Online Prediction</span>
+        <ul class="mini-list">
+          <li>Batches of 50 rows per request</li>
+          <li>Calls production Endpoint</li>
+          <li>REST <code>/predict</code></li>
+        </ul>
+        <div class="pills"><span class="pill">&lt;100 rows</span><span class="pill">low latency</span></div>
+      </div>
+      <div class="card c-blue">
+        <span class="step step-green">3b</span>
+        <span class="card-title" style="display:inline">Batch Prediction</span>
+        <ul class="mini-list">
+          <li>Write JSONL → GCS input</li>
+          <li><code>Model.batch_predict()</code></li>
+          <li>2–10 replicas, n1-standard-4</li>
+          <li>Visible in: Batch Inference panel</li>
+          <li>Read output JSONL from GCS</li>
+        </ul>
+        <div class="pills"><span class="pill">≥100 rows</span><span class="pill">high throughput</span></div>
+      </div>
+      <div class="card c-green">
+        <span class="step step-green">4</span>
+        <span class="card-title" style="display:inline">Store Predictions</span>
+        <ul class="mini-list">
+          <li>Append → <code>car_predictions</code></li>
+          <li>Columns: row_id, predicted_price, model_version, pipeline_run_id, ts</li>
+          <li>Mark rows in <code>car_prices_inference_processed</code></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="arrow">
+    <div class="arrow-line"></div>
+    <span class="arrow-label">Vertex AI Agent Platform Services</span>
+    <div class="arrow-line"></div>
+  </div>
+
+  <!-- ── Vertex AI / GCP Layer ───────────────────────────────────────────── -->
+  <div class="layer layer-gcp">
+    <div class="layer-header">
+      <div class="dot dot-green"></div>
+      <span class="layer-label">Google Cloud — Vertex AI Agent Platform + Supporting Services</span>
+    </div>
+    <div class="grid-4">
+
+      <div class="card c-green">
+        <div class="card-title">Pipelines</div>
+        <ul class="mini-list">
+          <li><code>used-car-training-pipeline</code></li>
+          <li><code>used-car-inference-pipeline</code></li>
+          <li>DAG view, step logs, caching</li>
+          <li>Compiled YAML stored in GCS</li>
+        </ul>
+        <div class="pills"><span class="pill">KFP v2</span><span class="pill">PipelineJob</span></div>
+      </div>
+
+      <div class="card c-purple">
+        <div class="card-title">Experiments</div>
+        <ul class="mini-list">
+          <li><code>used-car-price-prediction</code></li>
+          <li>One run per pipeline execution</li>
+          <li>Params: n_est, lr, max_depth…</li>
+          <li>Metrics: RMSE, MAE, R², MAPE</li>
+          <li>Lineage: dataset→model→endpoint</li>
+        </ul>
+        <div class="pills"><span class="pill">aip.start_run()</span><span class="pill">aip.log_metrics()</span></div>
+      </div>
+
+      <div class="card c-cyan">
+        <div class="card-title">Model Registry</div>
+        <ul class="mini-list">
+          <li><code>used-car-price-xgb</code></li>
+          <li>New version each training run</li>
+          <li>Labels: experiment, run, framework</li>
+          <li>Serving: sklearn-cpu 1.3 container</li>
+          <li>Default version always latest</li>
+        </ul>
+        <div class="pills"><span class="pill">versioned</span><span class="pill">parent_model=</span></div>
+      </div>
+
+      <div class="card c-blue">
+        <div class="card-title">Endpoints</div>
+        <ul class="mini-list">
+          <li><code>used-car-staging-endpoint</code></li>
+          <li><code>used-car-production-endpoint</code></li>
+          <li>Staging: 1–2 replicas</li>
+          <li>Production: 2–5 replicas</li>
+          <li>Auto-undeploy old → deploy new</li>
+        </ul>
+        <div class="pills"><span class="pill">n1-standard-4</span><span class="pill">online pred</span></div>
+      </div>
+
+      <div class="card c-gold">
+        <div class="card-title">Datasets</div>
+        <ul class="mini-list">
+          <li><code>used-car-prices-dataset</code></li>
+          <li>Tabular dataset (GCS CSV)</li>
+          <li>Registered per training run</li>
+          <li>8,000 training rows</li>
+        </ul>
+        <div class="pills"><span class="pill">TabularDataset</span><span class="pill">GCS</span></div>
+      </div>
+
+      <div class="card c-orange">
+        <div class="card-title">Batch Inference</div>
+        <ul class="mini-list">
+          <li>Triggered when ≥100 new rows</li>
+          <li>Input: JSONL in GCS</li>
+          <li>Output: JSONL in GCS</li>
+          <li>2–10 replicas</li>
+          <li>Status visible in panel</li>
+        </ul>
+        <div class="pills"><span class="pill">model.batch_predict()</span><span class="pill">async</span></div>
+      </div>
+
+      <div class="card c-red">
+        <div class="card-title">Metadata</div>
+        <ul class="mini-list">
+          <li>Artifact lineage per run</li>
+          <li>Dataset → Preprocessor → Model</li>
+          <li>Model → Endpoint mapping</li>
+          <li>All pipeline artifacts tracked</li>
+        </ul>
+        <div class="pills"><span class="pill">ML Metadata</span><span class="pill">lineage</span></div>
+      </div>
+
+      <div class="card c-green">
+        <div class="card-title">BigQuery</div>
+        <ul class="mini-list">
+          <li><code>used_car_mlops.car_prices_train</code> (8k rows)</li>
+          <li><code>used_car_mlops.car_prices_test</code> (2k rows)</li>
+          <li><code>used_car_mlops.car_prices_inference</code> (trigger table)</li>
+          <li><code>used_car_mlops.car_predictions</code> (results)</li>
+          <li><code>used_car_mlops.car_prices_inference_processed</code></li>
+        </ul>
+        <div class="pills"><span class="pill">10 features</span><span class="pill">public-style data</span></div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ── Data Schema ─────────────────────────────────────────────────────── -->
+  <div class="layer layer-user" style="margin-top:20px">
+    <div class="layer-header">
+      <div class="dot dot-blue"></div>
+      <span class="layer-label">Data Schema — 10 Features for Used Car Price Prediction</span>
+    </div>
+    <div class="card-row">
+      <div class="card c-blue">
+        <div class="card-title">Numeric Features (6)</div>
+        <ul class="mini-list">
+          <li><b>year</b> — manufacturing year (2000–2023)</li>
+          <li><b>mileage</b> — miles driven (500–200,000)</li>
+          <li><b>engine_size</b> — liters (1.4–5.0)</li>
+          <li><b>horsepower</b> — HP (80–500)</li>
+          <li><b>accident_count</b> — prior accidents (0–5)</li>
+          <li><b>num_owners</b> — previous owners (1–5)</li>
+        </ul>
+      </div>
+      <div class="card c-purple">
+        <div class="card-title">Categorical Features (4)</div>
+        <ul class="mini-list">
+          <li><b>fuel_type</b> — gasoline / diesel / hybrid / electric</li>
+          <li><b>transmission</b> — automatic / manual / cvt</li>
+          <li><b>brand</b> — Toyota / Honda / Ford / BMW / Mercedes / 5 more</li>
+          <li><b>condition</b> — excellent / good / fair / poor</li>
+        </ul>
+      </div>
+      <div class="card c-green">
+        <div class="card-title">Engineered Features (added in preprocessing)</div>
+        <ul class="mini-list">
+          <li><b>car_age</b> = 2024 − year</li>
+          <li><b>mileage_per_year</b> = mileage ÷ car_age</li>
+          <li><b>hp_per_liter</b> = horsepower ÷ engine_size</li>
+        </ul>
+      </div>
+      <div class="card c-gold">
+        <div class="card-title">Target Variable</div>
+        <ul class="mini-list">
+          <li><b>price</b> — USD, range $500–$120,000</li>
+          <li>Mean: ~$22,000 | Std: ~$12,000</li>
+          <li>Objective: reg:squarederror</li>
+          <li>Gate: RMSE ≤ $4,500</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Legend ─────────────────────────────────────────────────────────── -->
+  <div class="legend">
+    <div class="legend-section">
+      <div class="legend-title">Layer Colors</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f6ad55"></div> CI/CD — GitHub Actions</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#9f7aea"></div> KFP Pipelines / Cloud Function</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#68d391"></div> Vertex AI Agent Platform / GCP</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#63b3ed"></div> Data Layer / Schema</div>
+    </div>
+    <div class="legend-section">
+      <div class="legend-title">Card Colors</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#63b3ed"></div> Ingestion / data operations</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#9f7aea"></div> ML / preprocessing / endpoints</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#68d391"></div> Training / serving / GCP infra</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#4cd3c2"></div> Model Registry / online pred</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f6ad55"></div> Evaluation / CI / scheduler</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#fc8181"></div> Metadata / lineage</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#ecc94b"></div> Datasets / target variable</div>
+    </div>
+    <div class="legend-section">
+      <div class="legend-title">Connections</div>
+      <div class="legend-item"><div class="legend-line" style="background:#f6ad55"></div> GitHub Actions trigger</div>
+      <div class="legend-item"><div class="legend-line" style="background:#9f7aea"></div> KFP pipeline flow</div>
+      <div class="legend-item"><div class="legend-line" style="background:#68d391"></div> Cloud Scheduler → Function → Pipeline</div>
+    </div>
+    <div class="legend-section">
+      <div class="legend-title">Tech Stack</div>
+      <div class="legend-item">KFP v2.7.0 · XGBoost 2.0.3 · sklearn 1.4.2</div>
+      <div class="legend-item">google-cloud-aiplatform 1.60.0</div>
+      <div class="legend-item">BigQuery 3.25.0 · GCS 2.17.0</div>
+      <div class="legend-item">Cloud Functions (2nd gen) · Cloud Scheduler</div>
+      <div class="legend-item">GitHub Actions + Workload Identity Federation</div>
+    </div>
+  </div>
+
+  <div class="footer">Generated for may-gcp-vertexai-mlops · Used Car Price Prediction · 2024</div>
+</div>
+</body>
+</html>
