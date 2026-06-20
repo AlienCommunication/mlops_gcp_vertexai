@@ -1,14 +1,3 @@
-"""
-KFP component: Model Registry
-
-Uploads the trained sklearn+XGBoost pipeline to Vertex AI Model Registry.
-Each call creates a new Model VERSION under the same model display name,
-so version history is visible in Agent Platform → Model Registry.
-
-The component also writes Vertex AI ML Metadata (context + artifact) so
-the model lineage is tracked and visible in Agent Platform → Metadata.
-"""
-
 from kfp.dsl import component, Input, Output, Model, Artifact
 from typing import NamedTuple
 

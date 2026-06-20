@@ -1,10 +1,3 @@
-"""
-Compile KFP pipelines to YAML and optionally upload to GCS.
-
-Usage:
-    python scripts/compile_pipelines.py --project my-project --upload
-"""
-
 import argparse
 import os
 import sys

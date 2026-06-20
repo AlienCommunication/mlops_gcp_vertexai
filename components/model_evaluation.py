@@ -1,11 +1,3 @@
-"""
-KFP component: Model Evaluation
-
-Evaluates the trained model on the held-out test set.
-Logs metrics to Vertex AI Experiments and ML Metadata.
-Returns a deploy_decision ('deploy' | 'reject') based on RMSE + R² thresholds.
-"""
-
 from kfp.dsl import component, Input, Output, Dataset, Model, Metrics
 from typing import NamedTuple
 

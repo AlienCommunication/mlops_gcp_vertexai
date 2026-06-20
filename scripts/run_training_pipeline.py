@@ -1,14 +1,3 @@
-"""
-Manually submit the training pipeline to Vertex AI Pipelines.
-
-Usage:
-    python scripts/run_training_pipeline.py \
-        --project my-project \
-        --bucket gs://my-project-mlops-artifacts \
-        [--run-id my-run-001] \
-        [--no-promote]       # skip production deployment
-"""
-
 import argparse
 import os
 import sys

@@ -1,22 +1,3 @@
-"""
-Cloud Function: BigQuery → Inference Pipeline Trigger
-=====================================================
-Deployed as a Cloud Run Function (2nd gen) triggered by Cloud Scheduler.
-
-Every 15 minutes, this function:
-  1. Counts unprocessed rows in `car_prices_inference` (rows not yet in
-     `car_prices_inference_processed`).
-  2. If rows exist, submits the inference KFP pipeline to Vertex AI Pipelines.
-  3. Passes the current production endpoint + model resource name as params.
-
-Environment variables required (set during deployment):
-  PROJECT_ID, REGION, STAGING_BUCKET, BQ_DATASET,
-  COMPILED_INFERENCE_YAML_GCS,   # gs://bucket/compiled/inference_pipeline.yaml
-  PRODUCTION_ENDPOINT_ID,        # production endpoint resource name
-  MODEL_RESOURCE_NAME,           # registered model resource name
-  PREPROCESSOR_GCS_PATH,         # gs://bucket/models/run-xxx/preprocessor.pkl
-"""
-
 import os
 import uuid
 import functions_framework

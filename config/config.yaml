@@ -1,7 +1,3 @@
-# ============================================================
-# MLOps Configuration — Used Car Price Prediction on Vertex AI
-# ============================================================
-
 project:
   id: "classdemo-425210"
   number: "624988724335"

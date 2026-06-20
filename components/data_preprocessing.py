@@ -1,11 +1,3 @@
-"""
-KFP component: Data Preprocessing
-
-Applies feature engineering and builds a sklearn ColumnTransformer.
-Outputs preprocessed train/test datasets + the fitted preprocessor
-(saved as preprocessor.pkl) so it can be bundled with the model.
-"""
-
 from kfp.dsl import component, Input, Output, Dataset, Model, Metrics
 
 

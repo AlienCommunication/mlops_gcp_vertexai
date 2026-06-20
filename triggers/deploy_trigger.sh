@@ -1,22 +1,3 @@
-#!/usr/bin/env bash
-# ============================================================
-# Deploy Cloud Function + Cloud Scheduler for BQ→Inference trigger
-# ============================================================
-# Prerequisites:
-#   - Cloud Function deployed (this script does it)
-#   - Inference pipeline compiled YAML uploaded to GCS
-#   - At least one successful training run (endpoint + model exist)
-#
-# Usage:
-#   export PROJECT_ID=my-project
-#   export REGION=us-central1
-#   export STAGING_BUCKET=gs://my-project-mlops-artifacts
-#   export ENDPOINT_ID=projects/.../endpoints/...     # production endpoint
-#   export MODEL_RESOURCE_NAME=projects/.../models/...
-#   export PREPROCESSOR_GCS_PATH=gs://my-project-mlops-artifacts/models/run-xxx/preprocessor.pkl
-#   bash triggers/deploy_trigger.sh
-# ============================================================
-
 set -euo pipefail
 
 PROJECT_ID="${PROJECT_ID:?Set PROJECT_ID}"

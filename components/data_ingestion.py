@@ -1,11 +1,3 @@
-"""
-KFP component: Data Ingestion
-
-Reads training + test data from BigQuery, writes CSVs to GCS,
-and registers a Vertex AI Tabular Dataset so it appears in the
-Agent Platform → Datasets panel.
-"""
-
 from kfp.dsl import component, Output, Dataset, Artifact
 
 
